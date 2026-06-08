@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="death_screen_cause_anomaly">
+        <text>Killed by Anomaly</text>
+    </string>
+    <string id="death_screen_unknown_mutant">
+        <text>Killed by Mutant</text>
+    </string>
+    <string id="death_screen_meters">
+        <text>m.</text>
+    </string>
+</string_table>

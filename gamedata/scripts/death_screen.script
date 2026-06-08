@@ -1,0 +1,176 @@
+
+local gc = game.translate_string
+
+-- Tables copied from tagged_patches
+local mutant_sections = {
+    m_chimera_e = "chimera",
+    chimera_normal = "chimera",
+    chimera_normal2 = "chimera",
+    chimera_normal3 = "chimera",
+    chimera_weak = "chimera",
+    chimera_strong = "chimera",
+    chimera_strong2 = "chimera",
+    chimera_strong3 = "chimera",
+    chimera_strong4 = "chimera",
+    poltergeist_build = "poltergeist",
+    m_poltergeist_e = "poltergeist",
+    m_poltergeist_normal_tele = "poltergeist",
+    poltergeist_fake = "poltergeist",
+    pri_a25_poltergeist = "poltergeist",
+    labx8_poltergeist = "poltergeist",
+    m_poltergeist_normal_black = "pseudogeist",
+    m_poltergeist_normal_flame = "pyrogeist",
+    psy_dog = "psydog",
+    psy_dog_normal = "psydog",
+    psy_dog_phantom = "psydog"
+}
+
+local valid_mutant_community = {
+    dog = "blind_dog",
+    flesh = "flesh",
+    bloodsucker = "bloodsucker",
+    boar = "boar",
+    burer = "burer",
+    cat = "cat",
+    controller = "controller",
+    fracture = "fracture",
+    karlik = "karlik",
+    pseudodog = "pseudodog",
+    pseudo_gigant = "pseudogiant",
+    snork = "snork",
+    tushkano = "tushkano",
+    zombie = "zombie",
+    lurker = "lurker",
+    psysucker = "psysucker"
+}
+
+-- Last death data
+local actor_hit_data = {
+    weapon_sec = nil,
+    cls_id = nil,
+    ammo_type = nil,
+    wounds = {},
+    final_wound = nil,
+    killer = nil,
+    distance = nil
+}
+
+function get_mutant_name(mutant_obj)
+    if not mutant_obj then return nil end
+    local sec = mutant_obj:section()
+    if not sec then return nil end
+    if mutant_sections[sec] then
+        return gc("tagged_patches_" .. mutant_sections[sec])
+    end
+    local cmnt = ini_sys:r_string_ex(sec, "community")
+    if cmnt and valid_mutant_community[cmnt] then
+        return gc("tagged_patches_" .. valid_mutant_community[cmnt])
+    end
+    return nil
+end
+
+
+function get_message()
+    local is_anomaly = actor_hit_data.cls_id and IsAnomaly(nil, actor_hit_data.cls_id)
+
+    if is_anomaly then
+        return gc("death_screen_cause_anomaly")
+    end
+
+    local killer_text = ""
+    local distance_text = ""
+    local weapon_text = ""
+    local wound_text = ""
+
+
+    -- Killer
+    local killer_name = gc("death_screen_something")
+
+    if actor_hit_data.killer then
+        if IsStalker(actor_hit_data.killer) then
+            killer_name = actor_hit_data.killer:character_name()
+        elseif IsMonster(actor_hit_data.killer) then
+            killer_name = get_mutant_name(actor_hit_data.killer) or gc("death_screen_unknown_mutant")
+        end
+    end
+
+    killer_text = string.format("%s", killer_name)
+
+    -- Distance
+    if actor_hit_data.distance and IsMonster(actor_hit_data.killer) == false then
+        distance_text = string.format(" - %.1f %s", actor_hit_data.distance, gc("death_screen_meters"))
+    end
+
+    -- Weapon
+    if actor_hit_data.weapon_sec and actor_hit_data.cls_id and IsMonster(actor_hit_data.killer) == false then
+        local wpn_name = ini_sys:r_string_ex(actor_hit_data.weapon_sec, "inv_name")
+        local wpn_str = wpn_name and gc(wpn_name) or actor_hit_data.weapon_sec
+        if wpn_str and wpn_str ~= "actor" then
+            weapon_text = string.format(" - %s", wpn_str)
+        end
+    end
+
+    -- Wounds
+    if actor_hit_data.wounds and next(actor_hit_data.wounds) then
+        local wounds_parts = {}
+        local seen_bones = {}
+        for bone, cnt in pairs(actor_hit_data.wounds) do
+            if bone ~= 0 and #wounds_parts < 3 and not seen_bones[bone] then
+                seen_bones[bone] = true
+                local bone_name = tagged_patches.get_bone_name(bone)
+                wounds_parts[#wounds_parts + 1] = bone_name
+                
+            end
+        end
+        if #wounds_parts > 0 then
+            wound_text = "[" .. table.concat(wounds_parts, " , ") .. "]"
+        end
+    end
+
+    return killer_text .. weapon_text .. distance_text .."\\n".. wound_text
+end
+
+function actor_on_before_hit(s_hit, bone_id, flags)
+    if s_hit.draftsman then
+        actor_hit_data.killer = s_hit.draftsman
+        actor_hit_data.distance = db.actor:position():distance_to(s_hit.draftsman:position())
+    end
+
+    if s_hit.weapon_id then
+        local wpn_obj = get_object_by_id(s_hit.weapon_id)
+        if wpn_obj then
+            actor_hit_data.weapon_sec = wpn_obj:section()
+            actor_hit_data.cls_id = wpn_obj:clsid()
+            actor_hit_data.ammo_type = wpn_obj:get_ammo_type()
+        end
+    end
+
+    actor_hit_data.wounds[bone_id] = (actor_hit_data.wounds[bone_id] or 0) + 1
+    actor_hit_data.final_wound = bone_id
+end
+function show_message(msg)
+	local hud = get_hud()
+	hud:AddCustomStatic("text_on_screen_center", true)
+	hud:GetCustomStatic("text_on_screen_center"):wnd():TextControl():SetText(msg)
+end
+
+function actor_on_death_callback()
+    local message = get_message()
+    show_message(message)
+
+    actor_hit_data = {
+        weapon_sec = nil,
+        cls_id = nil,
+        ammo_type = nil,
+        wounds = {},
+        final_wound = nil,
+        killer = nil,
+        distance = nil
+    }
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_before_hit", actor_on_before_hit)
+    RegisterScriptCallback("actor_on_death", actor_on_death_callback)
+end
+
